@@ -1,0 +1,240 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arena AI Chat</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101114;color:#eee;font:15px Arial,sans-serif}
+header{padding:16px;border-bottom:1px solid #333;font-size:20px;font-weight:bold}
+main{max-width:850px;margin:auto;padding:15px}
+.panel{background:#1b1d22;border:1px solid #333;border-radius:12px;padding:14px;margin-bottom:12px}
+input,select,button,textarea{font:inherit;border-radius:8px;padding:12px;border:1px solid #444;background:#252830;color:white;width:100%}
+button{background:#5265e8;border:0;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5}
+label{display:block;margin:12px 0 6px;color:#bbb}
+.row{display:flex;gap:8px}
+.row>*{flex:1;min-width:0}
+#chat{min-height:300px;max-height:55vh;overflow:auto;display:flex;flex-direction:column;gap:12px;padding:5px}
+.msg{padding:12px;border-radius:10px;max-width:95%;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+.user{background:#3449a5;align-self:flex-end}
+.ai{background:#252830;align-self:flex-start}
+#status{font-size:12px;color:#aaa;margin-top:10px}
+small{color:#999}
+</style>
+</head>
+<body>
+
+<header>Arena AI Chat</header>
+
+<main>
+<div class="panel">
+<label>Arena API Key</label>
+<input id="key" type="password" placeholder="Paste your API key" autocomplete="off" spellcheck="false">
+
+<label>Choose a model</label>
+<div class="row">
+<select id="models">
+<option value="arena-auto">arena-auto</option>
+</select>
+<button id="load" style="max-width:110px">Load</button>
+</div>
+
+<label>Or enter a custom model ID</label>
+<input id="custom" placeholder="Optional: model ID">
+
+<div id="status">Enter your API key to begin.</div>
+<small>Your key is used only for API requests from this browser. This page does not save it to storage or include a key in the source.</small>
+</div>
+
+<div class="panel">
+<div id="chat">
+<div class="msg ai">Hello! Connect your Arena API key and send a message.</div>
+</div>
+</div>
+
+<div class="panel">
+<textarea id="prompt" rows="3" placeholder="Type your message..."></textarea>
+<div class="row" style="margin-top:10px">
+<button id="send">Send</button>
+<button id="clear" style="background:#444">Clear chat</button>
+</div>
+</div>
+</main>
+
+<script>
+const API = "https://api.arena.ai/v1";
+
+const $ = id => document.getElementById(id);
+let messages = [];
+let busy = false;
+
+function status(text){
+  $("status").textContent = text;
+}
+
+function addMessage(role,text){
+  const el=document.createElement("div");
+  el.className="msg "+(role==="user"?"user":"ai");
+  el.textContent=text;
+  $("chat").appendChild(el);
+  $("chat").scrollTop=$("chat").scrollHeight;
+  return el;
+}
+
+function getKey(){
+  return $("key").value.trim();
+}
+
+function getModel(){
+  return $("custom").value.trim() || $("models").value;
+}
+
+async function loadModels(){
+  const key=getKey();
+  if(!key){
+    status("Enter your API key first.");
+    return;
+  }
+
+  status("Loading models...");
+
+  try{
+    const response=await fetch(API+"/models",{
+      method:"GET",
+      headers:{
+        "Authorization":"Bearer "+key
+      }
+    });
+
+    const data=await response.json();
+
+    if(!response.ok){
+      throw new Error(data.error?.message || "HTTP "+response.status);
+    }
+
+    if(!Array.isArray(data.data)){
+      throw new Error("Unexpected model list response.");
+    }
+
+    const select=$("models");
+    select.innerHTML="";
+
+    const auto=document.createElement("option");
+    auto.value="arena-auto";
+    auto.textContent="arena-auto";
+    select.appendChild(auto);
+
+    data.data.forEach(model=>{
+      if(!model.id)return;
+      const option=document.createElement("option");
+      option.value=model.id;
+      option.textContent=model.id;
+      select.appendChild(option);
+    });
+
+    status("Loaded "+data.data.length+" models.");
+  }catch(error){
+    status("Model loading failed: "+error.message);
+  }
+}
+
+async function sendMessage(){
+  if(busy)return;
+
+  const key=getKey();
+  const prompt=$("prompt").value.trim();
+
+  if(!key){
+    status("Enter your API key.");
+    return;
+  }
+
+  if(!prompt)return;
+
+  const model=getModel();
+  $("prompt").value="";
+
+  addMessage("user",prompt);
+  messages.push({role:"user",content:prompt});
+
+  busy=true;
+  $("send").disabled=true;
+  status("Waiting for Arena...");
+
+  const answer=addMessage("assistant","Thinking...");
+
+  try{
+    const response=await fetch(API+"/chat/completions",{
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "Authorization":"Bearer "+key
+      },
+      body:JSON.stringify({
+        model:model,
+        messages:messages,
+        max_tokens:2048,
+        stream:false
+      })
+    });
+
+    const data=await response.json();
+
+    if(!response.ok){
+      throw new Error(
+        data.error?.message || "HTTP "+response.status
+      );
+    }
+
+    const reply=data.choices?.[0]?.message?.content;
+
+    if(typeof reply!=="string"){
+      throw new Error("No text response received.");
+    }
+
+    answer.textContent=reply;
+    messages.push({role:"assistant",content:reply});
+    status("Connected. Model: "+model);
+
+  }catch(error){
+    answer.textContent="Request failed: "+error.message;
+
+    if(error instanceof TypeError){
+      answer.textContent=
+        "Network/CORS error. The browser could not access Arena API. "+
+        "This may mean Arena does not allow direct browser requests.";
+      status("Direct browser connection failed.");
+    }else{
+      status("API error: "+error.message);
+    }
+
+    messages.pop();
+  }finally{
+    busy=false;
+    $("send").disabled=false;
+  }
+}
+
+$("load").onclick=loadModels;
+$("send").onclick=sendMessage;
+
+$("prompt").addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&!e.shiftKey){
+    e.preventDefault();
+    sendMessage();
+  }
+});
+
+$("clear").onclick=()=>{
+  messages=[];
+  $("chat").innerHTML="";
+  addMessage("assistant","New conversation started.");
+  status("Chat cleared.");
+};
+</script>
+
+</body>
+</html>
