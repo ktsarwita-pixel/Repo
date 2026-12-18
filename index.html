@@ -65,9 +65,19 @@ small{color:#999}
 </main>
 
 <script>
-const API = "/api/arena";
+const API = "/api";
 
 const $ = id => document.getElementById(id);
+
+async function readApiResponse(response){
+  const text=await response.text();
+  try{
+    return JSON.parse(text);
+  }catch{
+    const detail=text.trim().slice(0,160);
+    throw new Error("The server returned a non-JSON response (HTTP "+response.status+"). "+detail);
+  }
+}
 let messages = [];
 let busy = false;
 
@@ -109,7 +119,7 @@ async function loadModels(){
       }
     });
 
-    const data=await response.json();
+    const data=await readApiResponse(response);
 
     if(!response.ok){
       throw new Error(data.error?.message || "HTTP "+response.status);
@@ -181,7 +191,7 @@ async function sendMessage(){
       })
     });
 
-    const data=await response.json();
+    const data=await readApiResponse(response);
 
     if(!response.ok){
       throw new Error(
