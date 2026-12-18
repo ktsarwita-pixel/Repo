@@ -16,7 +16,10 @@ module.exports = async function handler(req, res) {
   }
 
   const authorization = req.headers.authorization;
-  if (typeof authorization !== "string" || !/^Bearer\s+\S+$/i.test(authorization)) {
+  const hasBearerToken = typeof authorization === "string"
+    && authorization.slice(0, 7).toLowerCase() === "bearer "
+    && authorization.slice(7).trim().length > 0;
+  if (!hasBearerToken) {
     return res.status(401).json({ error: { message: "Enter a valid Arena API key." } });
   }
 
