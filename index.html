@@ -46,7 +46,7 @@ small{color:#999}
 <input id="custom" placeholder="Optional: model ID">
 
 <div id="status">Enter your API key to begin.</div>
-<small>Your key is used only for API requests from this browser. This page does not save it to storage or include a key in the source.</small>
+<small>Your key is sent with each Arena request, but this page never saves it or includes it in the source.</small>
 </div>
 
 <div class="panel">
@@ -65,7 +65,7 @@ small{color:#999}
 </main>
 
 <script>
-const API = "https://api.arena.ai/v1";
+const API = "/api/arena";
 
 const $ = id => document.getElementById(id);
 let messages = [];
@@ -204,9 +204,8 @@ async function sendMessage(){
 
     if(error instanceof TypeError){
       answer.textContent=
-        "Network/CORS error. The browser could not access Arena API. "+
-        "This may mean Arena does not allow direct browser requests.";
-      status("Direct browser connection failed.");
+        "Network error. The chat proxy could not reach Arena. Please try again.";
+      status("Could not reach the Arena API.");
     }else{
       status("API error: "+error.message);
     }
